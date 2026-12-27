@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -109,6 +110,8 @@ def verify_manifest(directory: str | Path) -> dict[str, Any]:
         payload = json.loads(manifest_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
         raise ValueError(f"Не удалось прочитать манифест: {error}") from error
+    if not isinstance(payload, dict):
+        raise ValueError("Манифест должен содержать JSON-объект.")
     if payload.get("version") != 1 or payload.get("algorithm") != "sha256":
         raise ValueError("Неподдерживаемый формат контрольных сумм.")
     entries = payload.get("files")
@@ -117,9 +120,17 @@ def verify_manifest(directory: str | Path) -> dict[str, Any]:
 
     valid_entries: list[dict[str, Any]] = []
     results: list[dict[str, Any]] = []
+    seen_paths: set[str] = set()
     for entry in entries:
         if not isinstance(entry, dict) or not isinstance(entry.get("path"), str):
             raise ValueError("Манифест содержит некорректную запись.")
+        if not isinstance(entry.get("size_bytes"), int) or entry["size_bytes"] < 0:
+            raise ValueError(f"Некорректный размер файла в манифесте: {entry['path']}")
+        if not isinstance(entry.get("sha256"), str) or not re.fullmatch(r"[0-9a-fA-F]{64}", entry["sha256"]):
+            raise ValueError(f"Некорректная SHA-256 сумма в манифесте: {entry['path']}")
+        if entry["path"] in seen_paths:
+            raise ValueError(f"Повторяющийся путь в манифесте: {entry['path']}")
+        seen_paths.add(entry["path"])
         relative = Path(entry["path"])
         candidate = (root / relative).resolve()
         try:
