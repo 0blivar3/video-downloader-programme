@@ -75,3 +75,19 @@ def test_duplicate_task_ids_are_rejected():
     duplicate.id = task.id
     with pytest.raises(ValueError):
         queue.add(duplicate)
+
+
+
+def test_queued_tasks_can_be_reordered_without_moving_history():
+    queue = QueueManager()
+    first = queue.add(make_task("https://example.com/first"))
+    second = queue.add(make_task("https://example.com/second"))
+    third = queue.add(make_task("https://example.com/third"))
+    queue.start(first.id)
+    queue.complete(first.id)
+
+    assert queue.move(third.id, -1)
+    assert queue.next_queued() is third
+    assert not queue.move(third.id, -1)
+    assert queue.next_queued() is third
+    assert not queue.move(second.id, 1)
