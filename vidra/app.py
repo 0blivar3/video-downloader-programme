@@ -10,7 +10,7 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QCheckBox, QFileDialog, QFrame, QHBoxLayout,
     QLabel, QLineEdit, QMainWindow, QMessageBox, QProgressBar, QPushButton,
-    QRadioButton, QComboBox, QVBoxLayout, QWidget, QPlainTextEdit,
+    QRadioButton, QComboBox, QVBoxLayout, QWidget, QPlainTextEdit, QScrollArea,
 )
 
 from . import __version__
@@ -175,7 +175,7 @@ class MainWindow(QMainWindow):
         log_card.addLayout(log_header)
         self.log_view = QPlainTextEdit()
         self.log_view.setReadOnly(True)
-        self.log_view.setMaximumBlockCount(250)
+        self.log_view.document().setMaximumBlockCount(250)
         self.log_view.setFixedHeight(145)
         log_card.addWidget(self.log_view)
 
@@ -193,7 +193,7 @@ class MainWindow(QMainWindow):
         self.download_button.clicked.connect(self.download)
         footer.addWidget(self.download_button)
         layout.addLayout(footer)
-        self.setCentralWidget(root)
+        scroll = QScrollArea()\n        scroll.setWidgetResizable(True)\n        scroll.setFrameShape(QFrame.NoFrame)\n        scroll.setWidget(root)\n        self.setCentralWidget(scroll)
         self.setStyleSheet(STYLESHEET)
 
     def _card(self, parent_layout, heading):
