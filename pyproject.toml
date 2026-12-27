@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "vidra"
-version = "0.3.0"
+version = "0.4.0"
 description = "A desktop media downloader built with Python and an optional Rust native module."
 requires-python = ">=3.12"
 license = { file = "LICENSE" }
