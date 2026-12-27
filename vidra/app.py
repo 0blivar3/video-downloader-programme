@@ -6,9 +6,9 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, QSettings
 from PySide6.QtWidgets import (
-    QApplication, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel,
+    QApplication, QButtonGroup, QFileDialog, QFrame, QHBoxLayout, QLabel,
     QLineEdit, QMainWindow, QMessageBox, QProgressBar, QPushButton,
-    QRadioButton, QButtonGroup, QVBoxLayout, QWidget,
+    QRadioButton, QComboBox, QVBoxLayout, QWidget,
 )
 
 from .workers import DownloadWorker, InspectWorker
@@ -100,8 +100,6 @@ class MainWindow(QMainWindow):
         quality_row.addWidget(QLabel("Качество"))
         self.quality = QComboBox()
         self.quality.addItem("Максимально доступное", "best")
-        for value, label in [("4320", "8K"), ("2160", "4K"), ("1440", "1440p"), ("1080", "1080p"), ("720", "720p"), ("480", "480p"), ("360", "360p")]:
-            self.quality.addItem(label, value)
         quality_row.addWidget(self.quality, 1)
         quality_row.addWidget(QLabel("Формат аудио"))
         self.audio_format = QComboBox()
@@ -185,6 +183,18 @@ class MainWindow(QMainWindow):
         duration = data.get("duration")
         duration_text = f"{duration // 60}:{duration % 60:02d}" if isinstance(duration, int) else "—"
         self.info.setText(f"{data['title']}\n{data['uploader']}  ·  {duration_text}  ·  {len(data['formats'])} вариантов качества")
+
+        heights = sorted({item["height"] for item in data["formats"] if item.get("height")}, reverse=True)
+        self.quality.clear()
+        self.quality.addItem("Максимально доступное", "best")
+        for height in heights:
+            label = f"{height}p"
+            if height >= 4320:
+                label += " · 8K"
+            elif height >= 2160:
+                label += " · 4K"
+            self.quality.addItem(label, str(height))
+
         self.status.setText("Информация получена. Можно начинать загрузку.")
 
     def download(self):
