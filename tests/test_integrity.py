@@ -67,3 +67,30 @@ def test_manifest_hash_is_sha256(tmp_path):
     import json
     payload = json.loads((tmp_path / MANIFEST_NAME).read_text(encoding="utf-8"))
     assert payload["files"][0]["sha256"] == expected
+
+
+
+def test_manifest_detects_same_size_content_change(tmp_path):
+    media = tmp_path / "clip.mp4"
+    media.write_bytes(b"original")
+    update_manifest(tmp_path, [media])
+    media.write_bytes(b"modified")
+
+    report = verify_manifest(tmp_path)
+
+    assert report["counts"]["hash_mismatch"] == 1
+    assert report["failed"] == 1
+
+
+def test_manifest_rejects_invalid_checksum_entry(tmp_path):
+    import json
+
+    manifest = tmp_path / MANIFEST_NAME
+    manifest.write_text(json.dumps({
+        "version": 1,
+        "algorithm": "sha256",
+        "files": [{"path": "clip.mp4", "size_bytes": 2, "sha256": "invalid"}],
+    }), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="SHA-256"):
+        verify_manifest(tmp_path)
