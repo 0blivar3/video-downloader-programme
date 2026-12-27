@@ -10,7 +10,7 @@ A cross-platform desktop media downloader built with Python, PySide6, yt-dlp and
 - Inspect media title, uploader, duration and available video formats.
 - Select the best available quality or cap the maximum video height.
 - Extract audio to MP3, M4A, WAV, FLAC or Opus.
-- Add multiple downloads to a FIFO queue; one download runs at a time by default.
+- Add multiple downloads to a FIFO queue, reorder waiting tasks by priority and run one download at a time by default.
 - Pause and resume queued (not currently running) tasks, cancel active downloads, retry failures and clear completed history.
 - Automatic retry for transient download failures, with a bounded exponential delay.
 - Queue task history and progress, speed, ETA and estimated size.
