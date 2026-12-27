@@ -15,9 +15,15 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+      - uses: dtolnay/rust-toolchain@stable
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt
-      - name: Run tests
+          python -m pip install -r requirements-dev.txt
+      - name: Build and install Rust extension
+        run: maturin develop --release
+      - name: Run Rust tests
+        working-directory: rust
+        run: cargo test --locked
+      - name: Run Python tests
         run: python -m pytest -q
