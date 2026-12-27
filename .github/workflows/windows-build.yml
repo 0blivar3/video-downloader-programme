@@ -1,0 +1,75 @@
+name: Windows builds
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install Python dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller
+
+      - name: Download FFmpeg essentials
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile ffmpeg.zip
+          Expand-Archive -Path ffmpeg.zip -DestinationPath ffmpeg-unpacked
+          $ffmpeg = Get-ChildItem -Path ffmpeg-unpacked -Filter ffmpeg.exe -Recurse | Select-Object -First 1
+          $ffprobe = Get-ChildItem -Path ffmpeg-unpacked -Filter ffprobe.exe -Recurse | Select-Object -First 1
+          if (-not $ffmpeg -or -not $ffprobe) { throw "FFmpeg or FFprobe executable was not found in the downloaded archive." }
+          New-Item -ItemType Directory -Force -Path tools/ffmpeg | Out-Null
+          Copy-Item $ffmpeg.FullName tools/ffmpeg/ffmpeg.exe
+          Copy-Item $ffprobe.FullName tools/ffmpeg/ffprobe.exe
+
+      - name: Build portable folder
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm --clean --windowed --onedir --name Vidra --collect-all yt_dlp --add-binary "tools/ffmpeg/ffmpeg.exe;ffmpeg" --add-binary "tools/ffmpeg/ffprobe.exe;ffmpeg" main.py
+          Compress-Archive -Path dist/Vidra -DestinationPath dist/Vidra-Portable-Windows-x64.zip -Force
+
+      - name: Build single-file executable
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm --clean --windowed --onefile --name Vidra --collect-all yt_dlp --add-binary "tools/ffmpeg/ffmpeg.exe;ffmpeg" --add-binary "tools/ffmpeg/ffprobe.exe;ffmpeg" main.py
+          Copy-Item dist/Vidra.exe dist/Vidra-Windows-x64.exe -Force
+
+      - name: Upload Windows executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: Vidra-Windows-x64-exe
+          path: dist/Vidra-Windows-x64.exe
+          if-no-files-found: error
+
+      - name: Upload portable package
+        uses: actions/upload-artifact@v4
+        with:
+          name: Vidra-Portable-Windows-x64
+          path: dist/Vidra-Portable-Windows-x64.zip
+          if-no-files-found: error
+
+      - name: Publish release assets for version tags
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/Vidra-Windows-x64.exe
+            dist/Vidra-Portable-Windows-x64.zip
