@@ -31,7 +31,10 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements-dev.txt pyinstaller
-          maturin develop --release
+          maturin build --release --interpreter python --out dist/wheels
+          $wheel = Get-ChildItem dist/wheels -Filter *.whl | Select-Object -First 1
+          if (-not $wheel) { throw "Maturin did not produce a wheel." }
+          python -m pip install $wheel.FullName
 
       - name: Download FFmpeg essentials
         shell: pwsh
@@ -52,7 +55,7 @@ jobs:
       - name: Build portable folder
         shell: pwsh
         run: |
-          pyinstaller --noconfirm --clean --windowed --onedir --name Vidra --collect-all yt_dlp --collect-binaries vidra --add-binary "tools/ffmpeg/ffmpeg.exe;ffmpeg" --add-binary "tools/ffmpeg/ffprobe.exe;ffmpeg" main.py
+          pyinstaller --noconfirm --clean --windowed --onedir --name Vidra --collect-all yt_dlp --hidden-import vidra._native --collect-binaries vidra --add-binary "tools/ffmpeg/ffmpeg.exe;ffmpeg" --add-binary "tools/ffmpeg/ffprobe.exe;ffmpeg" main.py
           if (Test-Path tools/ffmpeg/LICENSE.txt) { Copy-Item tools/ffmpeg/LICENSE.txt dist/Vidra/_internal/ffmpeg/LICENSE.txt }
           if (Test-Path tools/ffmpeg/README.txt) { Copy-Item tools/ffmpeg/README.txt dist/Vidra/_internal/ffmpeg/README.txt }
           Copy-Item THIRD-PARTY-NOTICES.md dist/Vidra/THIRD-PARTY-NOTICES.md
