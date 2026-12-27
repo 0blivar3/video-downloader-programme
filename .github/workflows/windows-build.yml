@@ -40,11 +40,18 @@ jobs:
           New-Item -ItemType Directory -Force -Path tools/ffmpeg | Out-Null
           Copy-Item $ffmpeg.FullName tools/ffmpeg/ffmpeg.exe
           Copy-Item $ffprobe.FullName tools/ffmpeg/ffprobe.exe
+          $license = Get-ChildItem -Path ffmpeg-unpacked -Filter LICENSE.txt -Recurse | Select-Object -First 1
+          $buildReadme = Get-ChildItem -Path ffmpeg-unpacked -Filter README.txt -Recurse | Select-Object -First 1
+          if ($license) { Copy-Item $license.FullName tools/ffmpeg/LICENSE.txt }
+          if ($buildReadme) { Copy-Item $buildReadme.FullName tools/ffmpeg/README.txt }
 
       - name: Build portable folder
         shell: pwsh
         run: |
           pyinstaller --noconfirm --clean --windowed --onedir --name Vidra --collect-all yt_dlp --add-binary "tools/ffmpeg/ffmpeg.exe;ffmpeg" --add-binary "tools/ffmpeg/ffprobe.exe;ffmpeg" main.py
+          if (Test-Path tools/ffmpeg/LICENSE.txt) { Copy-Item tools/ffmpeg/LICENSE.txt dist/Vidra/_internal/ffmpeg/LICENSE.txt }
+          if (Test-Path tools/ffmpeg/README.txt) { Copy-Item tools/ffmpeg/README.txt dist/Vidra/_internal/ffmpeg/README.txt }
+          Copy-Item THIRD-PARTY-NOTICES.md dist/Vidra/THIRD-PARTY-NOTICES.md
           Compress-Archive -Path dist/Vidra -DestinationPath dist/Vidra-Portable-Windows-x64.zip -Force
 
       - name: Build single-file executable
@@ -52,6 +59,9 @@ jobs:
         run: |
           pyinstaller --noconfirm --clean --windowed --onefile --name Vidra --collect-all yt_dlp --add-binary "tools/ffmpeg/ffmpeg.exe;ffmpeg" --add-binary "tools/ffmpeg/ffprobe.exe;ffmpeg" main.py
           Copy-Item dist/Vidra.exe dist/Vidra-Windows-x64.exe -Force
+          Copy-Item THIRD-PARTY-NOTICES.md dist/THIRD-PARTY-NOTICES.md
+          if (Test-Path tools/ffmpeg/LICENSE.txt) { Copy-Item tools/ffmpeg/LICENSE.txt dist/FFmpeg-LICENSE.txt }
+          if (Test-Path tools/ffmpeg/README.txt) { Copy-Item tools/ffmpeg/README.txt dist/FFmpeg-BUILD-README.txt }
 
       - name: Upload Windows executable
         uses: actions/upload-artifact@v4
@@ -67,6 +77,16 @@ jobs:
           path: dist/Vidra-Portable-Windows-x64.zip
           if-no-files-found: error
 
+      - name: Upload third-party notices
+        uses: actions/upload-artifact@v4
+        with:
+          name: Vidra-Third-Party-Notices
+          path: |
+            dist/THIRD-PARTY-NOTICES.md
+            dist/FFmpeg-LICENSE.txt
+            dist/FFmpeg-BUILD-README.txt
+          if-no-files-found: warn
+
       - name: Publish release assets for version tags
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
@@ -74,3 +94,6 @@ jobs:
           files: |
             dist/Vidra-Windows-x64.exe
             dist/Vidra-Portable-Windows-x64.zip
+            dist/THIRD-PARTY-NOTICES.md
+            dist/FFmpeg-LICENSE.txt
+            dist/FFmpeg-BUILD-README.txt
