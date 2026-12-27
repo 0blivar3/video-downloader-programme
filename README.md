@@ -8,17 +8,21 @@ A cross-platform desktop media downloader built with Python, PySide6 and yt-dlp.
 
 - Download supported public media URLs through yt-dlp (YouTube, TikTok, Instagram and many other sites).
 - Inspect media title, uploader, duration and available video formats.
-- Select a maximum video height or choose the best available quality.
+- Select the best available quality or cap the maximum video height.
 - Extract audio to MP3, M4A, WAV, FLAC or Opus.
-- Choose an output directory and monitor progress, speed, ETA and size.
+- Cancel an active download.
+- Optionally embed media metadata and the thumbnail cover.
+- Optionally download manual and automatic subtitles (English and Russian by default).
+- Choose an output directory and monitor progress, speed, ETA and estimated size.
 - Background workers keep the interface responsive.
+- Automated unit tests run through GitHub Actions.
 
 Actual formats and resolutions depend on the source. Some sites or media require authentication or may restrict downloading; Vidra intentionally does not circumvent access controls.
 
 ## Requirements
 
 - Python 3.12+
-- FFmpeg and FFprobe available on PATH (required for merging separate video/audio streams and audio conversion).
+- FFmpeg and FFprobe available on PATH (required for merging separate video/audio streams, audio conversion, metadata and cover embedding).
 
 ## Run from source
 
@@ -33,9 +37,17 @@ python -m pip install -r requirements.txt
 python main.py
 ```
 
+## Development
+
+Run the unit tests:
+
+```bash
+python -m pytest -q
+```
+
 ## Notes
 
-- The app downloads one URL at a time in this first foundation release.
+- Downloads one URL at a time; queue management and playlist controls are planned next.
 - Playlist downloads are disabled by default.
 - Keep yt-dlp updated: platform extractors can change as websites evolve.
 
