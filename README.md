@@ -10,14 +10,20 @@ A cross-platform desktop media downloader built with Python, PySide6, yt-dlp and
 - Inspect media title, uploader, duration and available video formats.
 - Select the best available quality or cap the maximum video height.
 - Extract audio to MP3, M4A, WAV, FLAC or Opus.
-- Cancel an active download.
+- Add multiple downloads to a FIFO queue; one download runs at a time by default.
+- Pause and resume queued (not currently running) tasks, cancel active downloads, retry failures and clear completed history.
+- Automatic retry for transient download failures, with a bounded exponential delay.
+- Queue task history and progress, speed, ETA and estimated size.
 - Optionally embed media metadata and the thumbnail cover.
 - Optionally download manual and automatic subtitles.
-- Choose an output directory and monitor progress, speed, ETA and estimated size.
+- Choose an output directory and monitor progress.
 - Improved dark desktop interface with a live event panel.
 - Rotating diagnostic logs with timestamps, severity levels and full Python tracebacks.
-- Parallel file inspection and SHA-256 hashing in Rust (Rayon), with a pure-Python fallback.\n- Automatic SHA-256 manifests for newly downloaded files and integrity checks that detect missing or modified files.
+- Parallel file inspection and SHA-256 hashing in Rust (Rayon), with a pure-Python fallback.
+- Automatic SHA-256 manifests for newly downloaded files and integrity checks that detect missing or modified files.
 - Windows x64 single-file executable and portable ZIP builds through GitHub Actions.
+
+The queue is session-scoped: task URLs are kept in memory and are not written to settings or history files, since URLs can contain private or temporary access tokens. Completed and failed tasks remain visible in the queue until the application is closed or the history is cleared. A running yt-dlp job cannot be reliably paused; cancel it and enqueue/retry it later instead. yt-dlp's continuation support can reuse partial downloads when the source allows it.
 
 Actual formats and resolutions depend on the source. Some sites or media require authentication or may restrict downloading; Vidra intentionally does not circumvent access controls.
 
@@ -55,7 +61,7 @@ Open the repository's **Actions → Windows builds** workflow and choose **Run w
 
 Both builds bundle FFmpeg and FFprobe as well as the compiled Rust extension. Extract the portable ZIP to a writable folder before launching Vidra.exe.
 
-Pushing a version tag such as v0.4.0 also creates a GitHub Release with both build files attached.
+Pushing a version tag such as v0.5.0 also creates a GitHub Release with both build files attached.
 
 ## Logs and troubleshooting
 
@@ -67,7 +73,7 @@ Pushing a version tag such as v0.4.0 also creates a GitHub Release with both bui
 
 ## Development
 
-Run unit tests with `python -m pytest -q`. The CI workflow also builds the Rust extension, runs native unit tests and tests the Python integration. The Rust source is under `rust/`; Python wrappers and integrity-manifest handling are under `vidra/`.
+Run unit tests with `python -m pytest -q`. The CI workflow also builds the Rust extension, runs native unit tests and tests the Python integration. The Rust source is under `rust/`; Python wrappers, queue management and integrity-manifest handling are under `vidra/`.
 
 Playlist downloads are disabled by default. Keep yt-dlp updated because platform extractors can change as websites evolve.
 
