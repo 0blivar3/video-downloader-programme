@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import os
+import shutil
 import sys
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -14,9 +15,7 @@ from . import __version__
 
 def _preferred_log_directory() -> Path:
     if getattr(sys, "frozen", False):
-        executable_dir = Path(sys.executable).resolve().parent
-        return executable_dir / "logs"
-
+        return Path(sys.executable).resolve().parent / "logs"
     if os.name == "nt":
         base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
     else:
@@ -27,15 +26,13 @@ def _preferred_log_directory() -> Path:
 def configure_logging() -> Path:
     """Configure a rotating UTF-8 log file; return its directory."""
     preferred = _preferred_log_directory()
-    candidates = [preferred]
-    if os.name == "nt":
-        fallback = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
-        candidates.append(fallback / "Vidra" / "logs")
-    else:
-        candidates.append(Path.home() / ".local" / "state" / "Vidra" / "logs")
-
+    fallback = (
+        Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "Vidra" / "logs"
+        if os.name == "nt"
+        else Path.home() / ".local" / "state" / "Vidra" / "logs"
+    )
     log_dir = None
-    for candidate in dict.fromkeys(candidates):
+    for candidate in dict.fromkeys([preferred, fallback]):
         try:
             candidate.mkdir(parents=True, exist_ok=True)
             probe = candidate / ".write-test"
@@ -45,7 +42,6 @@ def configure_logging() -> Path:
             break
         except OSError:
             continue
-
     if log_dir is None:
         log_dir = Path.home() / "Vidra-logs"
         log_dir.mkdir(parents=True, exist_ok=True)
@@ -53,14 +49,13 @@ def configure_logging() -> Path:
     root = logging.getLogger()
     root.setLevel(logging.DEBUG)
     for handler in list(root.handlers):
-        root.removeHandler(handler)
-        handler.close()
+        if isinstance(handler, RotatingFileHandler):
+            root.removeHandler(handler)
+            handler.close()
 
     file_handler = RotatingFileHandler(
-        log_dir / "vidra.log",
-        maxBytes=5 * 1024 * 1024,
-        backupCount=4,
-        encoding="utf-8",
+        log_dir / "vidra.log", maxBytes=5 * 1024 * 1024,
+        backupCount=4, encoding="utf-8",
     )
     file_handler.setLevel(logging.DEBUG)
     file_handler.setFormatter(logging.Formatter(
@@ -68,7 +63,6 @@ def configure_logging() -> Path:
         datefmt="%Y-%m-%d %H:%M:%S",
     ))
     root.addHandler(file_handler)
-
     logging.captureWarnings(True)
     logging.getLogger(__name__).info("Vidra %s logging initialized at %s", __version__, log_dir)
     return log_dir
@@ -107,13 +101,23 @@ def install_exception_hooks() -> None:
 
 def diagnostics_summary() -> str:
     import platform
-    import yt_dlp
+    from yt_dlp.version import __version__ as ytdlp_version
 
+    ffmpeg = shutil.which("ffmpeg")
+    if getattr(sys, "frozen", False):
+        root = Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent))
+        bundled = root / "ffmpeg" / "ffmpeg.exe"
+        if bundled.is_file():
+            ffmpeg = str(bundled)
+    try:
+        import PySide6
+        pyside_version = PySide6.__version__
+    except Exception:
+        pyside_version = "unknown"
     return (
-        f"Vidra: {__version__}\n"
-        f"Python: {sys.version.split()[0]}\n"
-        f"yt-dlp: {yt_dlp.version.__version__}\n"
-        f"OS: {platform.platform()}\n"
+        f"Vidra: {__version__}\nPython: {sys.version.split()[0]}\n"
+        f"yt-dlp: {ytdlp_version}\nPySide6: {pyside_version}\n"
+        f"OS: {platform.platform()}\nFFmpeg: {ffmpeg or 'not found on PATH'}\n"
         f"Executable: {sys.executable}\n"
         f"Frozen build: {bool(getattr(sys, 'frozen', False))}"
     )
