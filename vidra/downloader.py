@@ -1,6 +1,8 @@
 """yt-dlp integration kept independent from the UI."""
 from __future__ import annotations
 
+import logging
+import sys
 import threading
 from pathlib import Path
 from typing import Any, Callable
@@ -8,9 +10,39 @@ from typing import Any, Callable
 import yt_dlp
 from yt_dlp.utils import DownloadCancelled
 
-
+logger = logging.getLogger("vidra.ytdlp")
 ProgressCallback = Callable[[dict[str, Any]], None]
 AUDIO_FORMATS = {"mp3", "m4a", "wav", "flac", "opus"}
+
+
+class YtDlpLogger:
+    """Route yt-dlp warnings and errors into Vidra's diagnostic log."""
+
+    def debug(self, message: str) -> None:
+        if message.startswith("[debug] "):
+            logger.debug(message[8:])
+        else:
+            logger.debug(message)
+
+    def info(self, message: str) -> None:
+        logger.info(message)
+
+    def warning(self, message: str) -> None:
+        logger.warning(message)
+
+    def error(self, message: str) -> None:
+        logger.error(message)
+
+
+def _bundled_ffmpeg_directory() -> Path | None:
+    """Find FFmpeg bundled by the Windows PyInstaller workflow."""
+    if not getattr(sys, "frozen", False):
+        return None
+    root = Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
+    candidate = root / "ffmpeg"
+    if (candidate / "ffmpeg.exe").is_file() and (candidate / "ffprobe.exe").is_file():
+        return candidate
+    return None
 
 
 def inspect_media(url: str) -> dict[str, Any]:
@@ -18,6 +50,7 @@ def inspect_media(url: str) -> dict[str, Any]:
     options = {
         "quiet": True,
         "no_warnings": True,
+        "logger": YtDlpLogger(),
         "noplaylist": True,
         "skip_download": True,
         "extract_flat": False,
@@ -123,8 +156,13 @@ def download_media(
         "postprocessors": postprocessors,
         "quiet": True,
         "no_warnings": True,
+        "logger": YtDlpLogger(),
         "merge_output_format": "mp4" if mode == "video" else None,
     }
+    ffmpeg_dir = _bundled_ffmpeg_directory()
+    if ffmpeg_dir:
+        options["ffmpeg_location"] = str(ffmpeg_dir)
+
     if write_subtitles:
         options.update({
             "writesubtitles": True,
