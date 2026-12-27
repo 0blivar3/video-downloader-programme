@@ -1,11 +1,14 @@
 """Background workers so network and FFmpeg work never block the UI."""
 from __future__ import annotations
 
+import logging
 import threading
 
 from PySide6.QtCore import QThread, Signal
 
 from .downloader import download_media, inspect_media
+
+logger = logging.getLogger("vidra.workers")
 
 
 class InspectWorker(QThread):
@@ -20,6 +23,7 @@ class InspectWorker(QThread):
         try:
             self.succeeded.emit(inspect_media(self.url))
         except Exception as exc:
+            logger.exception("Media inspection failed")
             self.failed.emit(str(exc))
 
 
@@ -50,6 +54,7 @@ class DownloadWorker(QThread):
 
     def run(self) -> None:
         try:
+            logger.info("Download started (mode=%s, quality=%s)", self.args[2], self.args[3])
             download_media(
                 *self.args,
                 progress_callback=self.progress.emit,
@@ -59,11 +64,15 @@ class DownloadWorker(QThread):
                 write_subtitles=self.options[2],
             )
             if self.cancel_event.is_set():
+                logger.info("Download cancelled by user")
                 self.cancelled.emit()
             else:
+                logger.info("Download completed successfully")
                 self.succeeded.emit()
         except Exception as exc:
             if self.cancel_event.is_set():
+                logger.info("Download cancelled while stopping")
                 self.cancelled.emit()
             else:
+                logger.exception("Download failed")
                 self.failed.emit(str(exc))
