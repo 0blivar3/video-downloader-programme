@@ -12,6 +12,6 @@ FFmpeg is generally licensed under LGPL 2.1 or later; builds that enable optiona
 
 FFmpeg is executed as a separate process; Vidra does not link against FFmpeg libraries. FFmpeg is a separate project and is not affiliated with or endorsed by Vidra.
 
-## Python dependencies
+## Rust dependencies\n\nThe optional native extension uses PyO3 for Python bindings, Rayon for parallel work scheduling, and sha2 for SHA-256 hashing. Their license and source information are available from the corresponding crates.io package records and upstream repositories.\n\n## Python dependencies
 
 Vidra uses third-party Python packages including PySide6, yt-dlp and pytest. Their licenses and notices are available from their respective upstream projects and package distributions.
