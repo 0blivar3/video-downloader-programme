@@ -18,7 +18,7 @@ from .logging_setup import (
     LogEmitter, QtLogHandler, configure_logging, diagnostics_summary,
     install_exception_hooks,
 )
-from .workers import DownloadWorker, InspectWorker
+from .workers import DownloadWorker, InspectWorker, IntegrityWorker
 
 logger = logging.getLogger("vidra.app")
 
@@ -57,6 +57,7 @@ class MainWindow(QMainWindow):
         self.metadata = None
         self.inspect_worker = None
         self.download_worker = None
+        self.integrity_worker = None
         self._build_ui()
         self.folder.setText(self.settings.value("download_folder", str(Path.home() / "Downloads")))
         self.log_emitter.message.connect(self._append_log)
@@ -145,10 +146,13 @@ class MainWindow(QMainWindow):
         self.folder.setReadOnly(True)
         self.open_folder_button = QPushButton("Открыть")
         self.open_folder_button.clicked.connect(self.open_download_folder)
+        self.verify_integrity_button = QPushButton("Проверить SHA-256")
+        self.verify_integrity_button.clicked.connect(self.verify_integrity)
         self.browse = QPushButton("Изменить папку")
         self.browse.clicked.connect(self.choose_folder)
         folder_row.addWidget(self.folder, 1)
         folder_row.addWidget(self.open_folder_button)
+        folder_row.addWidget(self.verify_integrity_button)
         folder_row.addWidget(self.browse)
         folder_card.addLayout(folder_row)
 
@@ -288,11 +292,56 @@ class MainWindow(QMainWindow):
             self.embed_thumbnail.isChecked(), self.write_subtitles.isChecked(),
         )
         self.download_worker.progress.connect(self._progress_update)
+        self.download_worker.integrity_result.connect(self._download_integrity_done)
         self.download_worker.succeeded.connect(self._download_done)
         self.download_worker.cancelled.connect(self._download_cancelled)
         self.download_worker.failed.connect(lambda message: self._worker_error("Ошибка загрузки", message))
         self.download_worker.finished.connect(self._download_finished)
         self.download_worker.start()
+
+    def verify_integrity(self):
+        if self.download_worker and self.download_worker.isRunning():
+            QMessageBox.information(self, "Загрузка выполняется", "Дождись завершения текущей загрузки.")
+            return
+        if self.integrity_worker and self.integrity_worker.isRunning():
+            return
+        self.verify_integrity_button.setEnabled(False)
+        self.status.setText("Проверяем контрольные суммы файлов…")
+        self.integrity_worker = IntegrityWorker(self.folder.text())
+        self.integrity_worker.succeeded.connect(self._integrity_done)
+        self.integrity_worker.failed.connect(self._integrity_error)
+        self.integrity_worker.finished.connect(lambda: self.verify_integrity_button.setEnabled(True))
+        self.integrity_worker.start()
+
+    def _integrity_done(self, report):
+        self.status.setText("Проверка целостности завершена.")
+        counts = report["counts"]
+        lines = [f"Всего файлов: {report['total']}", f"Без изменений: {report['ok']}", f"Проблемы: {report['failed']}"]
+        for status, label in (("missing", "Отсутствуют"), ("size_mismatch", "Изменился размер"), ("hash_mismatch", "Изменилось содержимое"), ("unreadable", "Не удалось прочитать")):
+            if counts.get(status):
+                lines.append(f"{label}: {counts[status]}")
+        failures = [item["path"] for item in report["files"] if item["status"] != "ok"]
+        if failures:
+            lines.extend(["", "Проблемные файлы:", *failures[:12]])
+            if len(failures) > 12:
+                lines.append(f"…и ещё {len(failures) - 12}")
+            QMessageBox.warning(self, "Проверка целостности", "\\n".join(lines))
+        else:
+            QMessageBox.information(self, "Проверка целостности", "\\n".join(lines))
+        logger.info("Integrity verification finished: %d/%d files valid", report["ok"], report["total"])
+
+    def _integrity_error(self, message):
+        self.status.setText("Не удалось проверить целостность файлов.")
+        logger.error("Integrity verification error: %s", message)
+        QMessageBox.warning(self, "Проверка целостности", message)
+
+    def _download_integrity_done(self, result):
+        if result.get("error"):
+            self.details.setText("SHA-256: не удалось сохранить контрольные суммы")
+        elif result.get("updated"):
+            self.details.setText(f"Контрольные суммы SHA-256 сохранены для {result['updated']} файлов")
+        else:
+            self.details.setText("Контрольные суммы SHA-256: новые файлы не обнаружены")
 
     def cancel_download(self):
         if self.download_worker and self.download_worker.isRunning():
