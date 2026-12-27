@@ -21,7 +21,9 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements-dev.txt
       - name: Build and install Rust extension
-        run: maturin develop --release
+        run: |
+          maturin build --release --interpreter python --out dist/wheels
+          python -m pip install dist/wheels/*.whl
       - name: Run Rust tests
         working-directory: rust
         run: cargo test
