@@ -11,6 +11,7 @@ from pathlib import Path
 from PySide6.QtCore import QObject, Signal
 
 from . import __version__
+from .native import native_backend
 
 
 def _preferred_log_directory() -> Path:
@@ -117,6 +118,7 @@ def diagnostics_summary() -> str:
     return (
         f"Vidra: {__version__}\nPython: {sys.version.split()[0]}\n"
         f"yt-dlp: {ytdlp_version}\nPySide6: {pyside_version}\n"
+        f"Native backend: {native_backend()}\n"
         f"OS: {platform.platform()}\nFFmpeg: {ffmpeg or 'not found on PATH'}\n"
         f"Executable: {sys.executable}\n"
         f"Frozen build: {bool(getattr(sys, 'frozen', False))}"
