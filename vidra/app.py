@@ -226,6 +226,8 @@ class MainWindow(QMainWindow):
         layout.addLayout(footer)
         scroll = QScrollArea()\n        scroll.setWidgetResizable(True)\n        scroll.setFrameShape(QFrame.NoFrame)\n        scroll.setWidget(root)\n        self.setCentralWidget(scroll)
         self.setStyleSheet(STYLESHEET)
+        self.queue_list.itemSelectionChanged.connect(self._update_queue_actions)
+        self._refresh_queue()
 
     def _card(self, parent_layout, heading):
         card = QFrame()
@@ -311,7 +313,7 @@ class MainWindow(QMainWindow):
             embed_metadata=self.embed_metadata.isChecked(),
             embed_thumbnail=self.embed_thumbnail.isChecked(),
             write_subtitles=self.write_subtitles.isChecked(),
-            title=(self.metadata or {}).get("title", ""),
+            title=(self.metadata or {}).get("title", "") if (self.metadata or {}).get("webpage_url") == url else "",
         )
         self.queue_manager.add(task)
         logger.info("Queued download task %s (mode=%s)", task.id, task.mode)
@@ -397,6 +399,14 @@ class MainWindow(QMainWindow):
         item = self.queue_list.currentItem()
         return self.queue_manager.get(item.data(Qt.UserRole)) if item else None
 
+    def _update_queue_actions(self):
+        task = self._selected_task()
+        self.pause_task_button.setEnabled(bool(task and task.status == TaskStatus.QUEUED))
+        self.resume_task_button.setEnabled(bool(task and task.status == TaskStatus.PAUSED))
+        self.retry_task_button.setEnabled(bool(task and task.status in {TaskStatus.FAILED, TaskStatus.CANCELLED}))
+        self.remove_task_button.setEnabled(bool(task and task.status != TaskStatus.DOWNLOADING))
+        self.clear_history_button.setEnabled(any(t.status in self.queue_manager.HISTORY for t in self.queue_manager.tasks))
+
     def _refresh_queue(self):
         selected = self.queue_list.currentItem()
         selected_id = selected.data(Qt.UserRole) if selected else None
@@ -414,12 +424,7 @@ class MainWindow(QMainWindow):
             self.queue_list.addItem(item)
             if task.id == selected_id:
                 self.queue_list.setCurrentItem(item)
-        task = self._selected_task()
-        self.pause_task_button.setEnabled(bool(task and task.status == TaskStatus.QUEUED))
-        self.resume_task_button.setEnabled(bool(task and task.status == TaskStatus.PAUSED))
-        self.retry_task_button.setEnabled(bool(task and task.status in {TaskStatus.FAILED, TaskStatus.CANCELLED}))
-        self.remove_task_button.setEnabled(bool(task and task.status != TaskStatus.DOWNLOADING))
-        self.clear_history_button.setEnabled(any(t.status in self.queue_manager.HISTORY for t in self.queue_manager.tasks))
+        self._update_queue_actions()
 
     def pause_selected_task(self):
         task = self._selected_task()
