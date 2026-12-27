@@ -24,6 +24,6 @@ jobs:
         run: maturin develop --release
       - name: Run Rust tests
         working-directory: rust
-        run: cargo test --locked
+        run: cargo test
       - name: Run Python tests
         run: python -m pytest -q
