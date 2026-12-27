@@ -514,9 +514,9 @@ class MainWindow(QMainWindow):
             lines.extend(["", "Проблемные файлы:", *failures[:12]])
             if len(failures) > 12:
                 lines.append(f"…и ещё {len(failures) - 12}")
-            QMessageBox.warning(self, "Проверка целостности", "\\n".join(lines))
+            QMessageBox.warning(self, "Проверка целостности", "\n".join(lines))
         else:
-            QMessageBox.information(self, "Проверка целостности", "\\n".join(lines))
+            QMessageBox.information(self, "Проверка целостности", "\n".join(lines))
         logger.info("Integrity verification finished: %d/%d files valid", report["ok"], report["total"])
 
     def _integrity_error(self, message):
