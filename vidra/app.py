@@ -228,7 +228,11 @@ class MainWindow(QMainWindow):
         self.download_button.clicked.connect(self.add_to_queue)
         footer.addWidget(self.download_button)
         layout.addLayout(footer)
-        scroll = QScrollArea()\n        scroll.setWidgetResizable(True)\n        scroll.setFrameShape(QFrame.NoFrame)\n        scroll.setWidget(root)\n        self.setCentralWidget(scroll)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setWidget(root)
+        self.setCentralWidget(scroll)
         self.setStyleSheet(STYLESHEET)
         self.queue_list.itemSelectionChanged.connect(self._update_queue_actions)
         self._refresh_queue()
@@ -326,6 +330,8 @@ class MainWindow(QMainWindow):
         self._start_next_task()
 
     def _start_next_task(self):
+        if self.integrity_worker and self.integrity_worker.isRunning():
+            return
         if self.current_task_id or (self.download_worker and self.download_worker.isRunning()):
             return
         task = self.queue_manager.next_queued()
@@ -477,8 +483,8 @@ class MainWindow(QMainWindow):
         self._refresh_queue()
 
     def verify_integrity(self):
-        if self.download_worker and self.download_worker.isRunning():
-            QMessageBox.information(self, "Загрузка выполняется", "Дождись завершения текущей загрузки.")
+        if any(task.status in {TaskStatus.QUEUED, TaskStatus.DOWNLOADING} for task in self.queue_manager.tasks):
+            QMessageBox.information(self, "Очередь не пуста", "Дождись завершения или отмени ожидающие загрузки перед проверкой SHA-256.")
             return
         if self.integrity_worker and self.integrity_worker.isRunning():
             return
@@ -494,6 +500,7 @@ class MainWindow(QMainWindow):
     def _integrity_finished(self):
         self.verify_integrity_button.setEnabled(True)
         self.download_button.setEnabled(True)
+        QTimer.singleShot(0, self._start_next_task)
 
     def _integrity_done(self, report):
         self.status.setText("Проверка целостности завершена.")
