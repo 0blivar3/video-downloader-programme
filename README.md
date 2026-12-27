@@ -44,7 +44,7 @@ maturin develop --release
 python -m pytest -q
 ```
 
-The Rust module provides streaming file inspection and parallel SHA-256 hashing. After a successful download, Vidra updates `.vidra-manifest.json` in the selected folder for files created or changed by that download. Use **Проверить SHA-256** in the folder section to detect missing, truncated or modified files later. The manifest is a local integrity record, not a digital signature: keep a backup if you need protection against someone changing both the media and its manifest. If the Rust extension is unavailable, the same features use Python's hashlib and thread pool.
+The Rust module provides streaming file inspection and parallel SHA-256 hashing. After a successful download, Vidra updates `.vidra-manifest.json` in the selected folder for files created or changed by that download. Use **Проверить SHA-256** in the folder section to detect missing, truncated or modified files later. The manifest is a local integrity record, not a digital signature. It detects changes made after the checksum was recorded; it does not authenticate the source or prove that the original download was correct. Keep a backup if you need protection against someone changing both the media and its manifest. If the Rust extension is unavailable, the same features use Python's hashlib and thread pool.
 
 ## Windows builds
 
