@@ -1,90 +1,109 @@
 """Vidra desktop application."""
 from __future__ import annotations
 
+import logging
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QSettings
+from PySide6.QtCore import Qt, QSettings, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QCheckBox, QFileDialog, QFrame, QHBoxLayout,
     QLabel, QLineEdit, QMainWindow, QMessageBox, QProgressBar, QPushButton,
-    QRadioButton, QComboBox, QVBoxLayout, QWidget,
+    QRadioButton, QComboBox, QVBoxLayout, QWidget, QPlainTextEdit,
 )
 
+from . import __version__
+from .logging_setup import (
+    LogEmitter, QtLogHandler, configure_logging, diagnostics_summary,
+    install_exception_hooks,
+)
 from .workers import DownloadWorker, InspectWorker
 
+logger = logging.getLogger("vidra.app")
 
 STYLESHEET = """
-QWidget { background: #10141d; color: #e8edf5; font-family: 'Segoe UI', sans-serif; font-size: 10pt; }
-QMainWindow { background: #10141d; }
-QFrame#Card { background: #191f2b; border: 1px solid #2a3445; border-radius: 14px; }
-QLabel#Brand { font-size: 25pt; font-weight: 700; color: #f5f7fb; }
-QLabel#Muted { color: #95a2b7; }
-QLineEdit, QComboBox { background: #111722; border: 1px solid #354156; border-radius: 8px; padding: 10px; }
-QLineEdit:focus, QComboBox:focus { border: 1px solid #7c8cff; }
-QPushButton { background: #293449; border: 0; border-radius: 8px; padding: 10px 16px; font-weight: 600; }
-QPushButton:hover { background: #35445e; }
+QWidget { background: #0d111a; color: #e8edf5; font-family: 'Segoe UI', sans-serif; font-size: 10pt; }
+QMainWindow { background: #0d111a; }
+QFrame#Card { background: #171e2b; border: 1px solid #29364a; border-radius: 15px; }
+QLabel#Brand { font-size: 29pt; font-weight: 800; color: #f5f7fb; letter-spacing: 1px; }
+QLabel#Muted { color: #93a2b8; }
+QLabel#SectionTitle { font-size: 11pt; font-weight: 700; color: #dce5f2; }
+QLabel#Pill { background: #202b40; color: #aebcff; border-radius: 8px; padding: 5px 9px; font-weight: 700; }
+QLineEdit, QComboBox { background: #101723; border: 1px solid #34435b; border-radius: 9px; padding: 11px; selection-background-color: #6578ef; }
+QLineEdit:focus, QComboBox:focus { border: 1px solid #8291ff; }
+QPushButton { background: #29364b; border: 0; border-radius: 9px; padding: 10px 15px; font-weight: 600; }
+QPushButton:hover { background: #364761; }
 QPushButton:disabled { color: #687386; background: #202938; }
-QPushButton#Primary { background: #6878f5; color: white; }
-QPushButton#Primary:hover { background: #7b89ff; }
+QPushButton#Primary { background: #697bf5; color: white; }
+QPushButton#Primary:hover { background: #7d8cff; }
 QPushButton#Danger { background: #713d49; color: white; }
 QPushButton#Danger:hover { background: #8c4b5a; }
 QRadioButton, QCheckBox { spacing: 8px; }
-QProgressBar { background: #111722; border: 0; border-radius: 6px; height: 12px; text-align: center; }
-QProgressBar::chunk { background: #7785ff; border-radius: 6px; }
+QProgressBar { background: #101723; border: 0; border-radius: 6px; height: 13px; text-align: center; color: #e8edf5; }
+QProgressBar::chunk { background: #7888ff; border-radius: 6px; }
+QPlainTextEdit { background: #0b1018; border: 1px solid #28354a; border-radius: 9px; color: #aebbd0; font-family: Consolas, monospace; font-size: 9pt; padding: 7px; }
 """
 
-
 class MainWindow(QMainWindow):
-    def __init__(self):
+    def __init__(self, log_dir: Path, log_emitter: LogEmitter):
         super().__init__()
         self.setWindowTitle("Vidra — Video Downloader")
-        self.setMinimumSize(780, 720)
+        self.setMinimumSize(760, 760)
+        self.resize(900, 900)
         self.settings = QSettings("Vidra", "Vidra")
+        self.log_dir = log_dir
+        self.log_emitter = log_emitter
         self.metadata = None
         self.inspect_worker = None
         self.download_worker = None
         self._build_ui()
         self.folder.setText(self.settings.value("download_folder", str(Path.home() / "Downloads")))
+        self.log_emitter.message.connect(self._append_log)
+        self._load_recent_logs()
+        logger.info("Vidra %s started", __version__)
+        logger.info("%s", diagnostics_summary().replace("\n", " | "))
 
     def _build_ui(self):
         root = QWidget()
         layout = QVBoxLayout(root)
-        layout.setContentsMargins(34, 26, 34, 28)
-        layout.setSpacing(16)
+        layout.setContentsMargins(30, 24, 30, 26)
+        layout.setSpacing(14)
 
         header = QHBoxLayout()
         title_box = QVBoxLayout()
         brand = QLabel("vidra")
         brand.setObjectName("Brand")
-        subtitle = QLabel("Загружай медиа. Без лишних действий.")
+        subtitle = QLabel("Загрузка медиа без лишних действий")
         subtitle.setObjectName("Muted")
         title_box.addWidget(brand)
         title_box.addWidget(subtitle)
         header.addLayout(title_box)
         header.addStretch()
-        version = QLabel("DESKTOP  ·  0.2.0")
-        version.setObjectName("Muted")
+        version = QLabel(f"DESKTOP  ·  {__version__}")
+        version.setObjectName("Pill")
         header.addWidget(version, alignment=Qt.AlignTop)
         layout.addLayout(header)
 
-        source_card = self._card(layout, "Источник")
+        source_card = self._card(layout, "01  Источник")
         source_row = QHBoxLayout()
         self.url = QLineEdit()
-        self.url.setPlaceholderText("Вставь ссылку на YouTube, TikTok, Instagram и другую платформу…")
+        self.url.setClearButtonEnabled(True)
+        self.url.setPlaceholderText("Вставь ссылку на YouTube, TikTok, Instagram и другие платформы…")
         self.url.returnPressed.connect(self.inspect)
-        self.inspect_button = QPushButton("Проверить")
+        self.inspect_button = QPushButton("Проверить ссылку")
         self.inspect_button.setObjectName("Primary")
         self.inspect_button.clicked.connect(self.inspect)
         source_row.addWidget(self.url, 1)
         source_row.addWidget(self.inspect_button)
         source_card.addLayout(source_row)
-        self.info = QLabel("Вставь ссылку и нажми «Проверить», чтобы получить информацию о медиа.")
+        self.info = QLabel("После проверки здесь появятся название, автор, длительность и доступные варианты качества.")
         self.info.setObjectName("Muted")
         self.info.setWordWrap(True)
+        self.info.setMinimumHeight(42)
         source_card.addWidget(self.info)
 
-        options = self._card(layout, "Параметры загрузки")
+        options = self._card(layout, "02  Параметры")
         mode_row = QHBoxLayout()
         self.video_radio = QRadioButton("Видео")
         self.audio_radio = QRadioButton("Только аудио")
@@ -99,7 +118,7 @@ class MainWindow(QMainWindow):
         options.addLayout(mode_row)
 
         quality_row = QHBoxLayout()
-        quality_row.addWidget(QLabel("Максимальное качество"))
+        quality_row.addWidget(QLabel("Качество"))
         self.quality = QComboBox()
         self.quality.addItem("Максимально доступное", "best")
         quality_row.addWidget(self.quality, 1)
@@ -110,28 +129,31 @@ class MainWindow(QMainWindow):
         options.addLayout(quality_row)
 
         processing_row = QHBoxLayout()
-        self.embed_metadata = QCheckBox("Встроить метаданные")
+        self.embed_metadata = QCheckBox("Метаданные")
         self.embed_metadata.setChecked(True)
-        self.embed_thumbnail = QCheckBox("Встроить обложку")
-        self.write_subtitles = QCheckBox("Скачать субтитры")
+        self.embed_thumbnail = QCheckBox("Обложка")
+        self.write_subtitles = QCheckBox("Субтитры")
         processing_row.addWidget(self.embed_metadata)
         processing_row.addWidget(self.embed_thumbnail)
         processing_row.addWidget(self.write_subtitles)
         processing_row.addStretch()
         options.addLayout(processing_row)
 
-        folder_card = self._card(layout, "Сохранение")
+        folder_card = self._card(layout, "03  Куда сохранить")
         folder_row = QHBoxLayout()
         self.folder = QLineEdit()
         self.folder.setReadOnly(True)
-        self.browse = QPushButton("Выбрать папку")
+        self.open_folder_button = QPushButton("Открыть")
+        self.open_folder_button.clicked.connect(self.open_download_folder)
+        self.browse = QPushButton("Изменить папку")
         self.browse.clicked.connect(self.choose_folder)
         folder_row.addWidget(self.folder, 1)
+        folder_row.addWidget(self.open_folder_button)
         folder_row.addWidget(self.browse)
         folder_card.addLayout(folder_row)
 
-        progress_card = self._card(layout, "Прогресс")
-        self.status = QLabel("Ожидание загрузки")
+        progress_card = self._card(layout, "04  Состояние загрузки")
+        self.status = QLabel("Ожидание ссылки")
         self.status.setObjectName("Muted")
         progress_card.addWidget(self.status)
         self.progress = QProgressBar()
@@ -141,6 +163,21 @@ class MainWindow(QMainWindow):
         self.details = QLabel("Скорость: —    Осталось: —    Размер: —")
         self.details.setObjectName("Muted")
         progress_card.addWidget(self.details)
+
+        log_card = self._card(layout, "Диагностика и журнал")
+        log_header = QHBoxLayout()
+        hint = QLabel("Последние события приложения. Полные traceback сохраняются в файл.")
+        hint.setObjectName("Muted")
+        log_header.addWidget(hint, 1)
+        self.open_logs_button = QPushButton("Открыть папку логов")
+        self.open_logs_button.clicked.connect(self.open_log_folder)
+        log_header.addWidget(self.open_logs_button)
+        log_card.addLayout(log_header)
+        self.log_view = QPlainTextEdit()
+        self.log_view.setReadOnly(True)
+        self.log_view.setMaximumBlockCount(250)
+        self.log_view.setFixedHeight(145)
+        log_card.addWidget(self.log_view)
 
         footer = QHBoxLayout()
         footer.addWidget(QLabel("Поддержка платформ зависит от yt-dlp."))
@@ -152,7 +189,7 @@ class MainWindow(QMainWindow):
         footer.addWidget(self.cancel_button)
         self.download_button = QPushButton("↓   Скачать")
         self.download_button.setObjectName("Primary")
-        self.download_button.setMinimumWidth(150)
+        self.download_button.setMinimumWidth(155)
         self.download_button.clicked.connect(self.download)
         footer.addWidget(self.download_button)
         layout.addLayout(footer)
@@ -166,7 +203,7 @@ class MainWindow(QMainWindow):
         box.setContentsMargins(18, 15, 18, 17)
         box.setSpacing(12)
         label = QLabel(heading)
-        label.setStyleSheet("font-weight: 700; color: #cbd5e5;")
+        label.setObjectName("SectionTitle")
         box.addWidget(label)
         parent_layout.addWidget(card)
         return box
@@ -180,6 +217,15 @@ class MainWindow(QMainWindow):
         if selected:
             self.folder.setText(selected)
             self.settings.setValue("download_folder", selected)
+            logger.info("Download directory changed")
+
+    def open_download_folder(self):
+        path = Path(self.folder.text())
+        path.mkdir(parents=True, exist_ok=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
+    def open_log_folder(self):
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.log_dir)))
 
     def inspect(self):
         url = self.url.text().strip()
@@ -190,9 +236,10 @@ class MainWindow(QMainWindow):
             return
         self.inspect_button.setEnabled(False)
         self.status.setText("Получаем информацию о медиа…")
+        logger.info("Media inspection requested")
         self.inspect_worker = InspectWorker(url)
         self.inspect_worker.succeeded.connect(self._inspect_done)
-        self.inspect_worker.failed.connect(self._worker_error)
+        self.inspect_worker.failed.connect(lambda message: self._worker_error("Не удалось проверить ссылку", message))
         self.inspect_worker.finished.connect(lambda: self.inspect_button.setEnabled(True))
         self.inspect_worker.start()
 
@@ -204,7 +251,6 @@ class MainWindow(QMainWindow):
             f"{data['title']}\n{data['uploader']}  ·  {duration_text}  ·  "
             f"{len(data['formats'])} вариантов качества"
         )
-
         heights = sorted({item["height"] for item in data["formats"] if item.get("height")}, reverse=True)
         self.quality.clear()
         self.quality.addItem("Максимально доступное", "best")
@@ -216,6 +262,7 @@ class MainWindow(QMainWindow):
                 label += " · 4K"
             self.quality.addItem(label, str(height))
         self.status.setText("Информация получена. Можно начинать загрузку.")
+        logger.info("Media inspected successfully: %s (%d selectable heights)", data.get("title"), len(heights))
 
     def download(self):
         url = self.url.text().strip()
@@ -236,19 +283,14 @@ class MainWindow(QMainWindow):
         self.details.setText("Скорость: —    Осталось: —    Размер: —")
         mode = "audio" if self.audio_radio.isChecked() else "video"
         self.download_worker = DownloadWorker(
-            url,
-            self.folder.text(),
-            mode,
-            self.quality.currentData() or "best",
-            self.audio_format.currentText(),
-            self.embed_metadata.isChecked(),
-            self.embed_thumbnail.isChecked(),
-            self.write_subtitles.isChecked(),
+            url, self.folder.text(), mode, self.quality.currentData() or "best",
+            self.audio_format.currentText(), self.embed_metadata.isChecked(),
+            self.embed_thumbnail.isChecked(), self.write_subtitles.isChecked(),
         )
         self.download_worker.progress.connect(self._progress_update)
         self.download_worker.succeeded.connect(self._download_done)
         self.download_worker.cancelled.connect(self._download_cancelled)
-        self.download_worker.failed.connect(self._worker_error)
+        self.download_worker.failed.connect(lambda message: self._worker_error("Ошибка загрузки", message))
         self.download_worker.finished.connect(self._download_finished)
         self.download_worker.start()
 
@@ -256,6 +298,7 @@ class MainWindow(QMainWindow):
         if self.download_worker and self.download_worker.isRunning():
             self.cancel_button.setEnabled(False)
             self.status.setText("Отменяем загрузку…")
+            logger.info("User requested download cancellation")
             self.download_worker.cancel()
 
     def _progress_update(self, data):
@@ -282,20 +325,44 @@ class MainWindow(QMainWindow):
         self.status.setText("Загрузка отменена.")
         self.progress.setValue(0)
 
-    def _worker_error(self, message):
+    def _worker_error(self, title, message):
         self.status.setText("Не удалось выполнить операцию.")
-        QMessageBox.critical(self, "Ошибка", message)
+        logger.error("%s: %s", title, message)
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Critical)
+        box.setWindowTitle(title)
+        box.setText(message)
+        box.setInformativeText(f"Полный traceback и технические сведения записаны в лог-файл:\n{self.log_dir / 'vidra.log'}")
+        box.setStandardButtons(QMessageBox.Ok)
+        box.exec()
 
     def _download_finished(self):
         self.download_button.setEnabled(True)
         self.inspect_button.setEnabled(True)
         self.cancel_button.setEnabled(False)
 
+    def _append_log(self, message):
+        self.log_view.appendPlainText(message)
+
+    def _load_recent_logs(self):
+        log_file = self.log_dir / "vidra.log"
+        if log_file.exists():
+            try:
+                lines = log_file.read_text(encoding="utf-8", errors="replace").splitlines()
+                self.log_view.setPlainText("\n".join(lines[-80:]))
+            except OSError:
+                logger.exception("Could not read recent log lines")
+
 
 def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("Vidra")
     app.setOrganizationName("Vidra")
-    window = MainWindow()
+    log_dir = configure_logging()
+    install_exception_hooks()
+    emitter = LogEmitter()
+    qt_handler = QtLogHandler(emitter)
+    logging.getLogger().addHandler(qt_handler)
+    window = MainWindow(log_dir, emitter)
     window.show()
     return app.exec()
