@@ -5,12 +5,13 @@ import logging
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QSettings, QUrl
+from PySide6.QtCore import Qt, QSettings, QUrl, QTimer
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QCheckBox, QFileDialog, QFrame, QHBoxLayout,
     QLabel, QLineEdit, QMainWindow, QMessageBox, QProgressBar, QPushButton,
     QRadioButton, QComboBox, QVBoxLayout, QWidget, QPlainTextEdit, QScrollArea,
+    QListWidget, QListWidgetItem,
 )
 
 from . import __version__
@@ -19,6 +20,7 @@ from .logging_setup import (
     install_exception_hooks,
 )
 from .workers import DownloadWorker, InspectWorker, IntegrityWorker
+from .queue import DownloadTask, QueueManager, TaskStatus
 
 logger = logging.getLogger("vidra.app")
 
@@ -58,6 +60,8 @@ class MainWindow(QMainWindow):
         self.inspect_worker = None
         self.download_worker = None
         self.integrity_worker = None
+        self.queue_manager = QueueManager()
+        self.current_task_id = None
         self._build_ui()
         self.folder.setText(self.settings.value("download_folder", str(Path.home() / "Downloads")))
         self.log_emitter.message.connect(self._append_log)
@@ -156,7 +160,30 @@ class MainWindow(QMainWindow):
         folder_row.addWidget(self.browse)
         folder_card.addLayout(folder_row)
 
-        progress_card = self._card(layout, "04  Состояние загрузки")
+        queue_card = self._card(layout, "04  Очередь загрузок")
+        queue_hint = QLabel("Задания выполняются по одному. Очередь действует до закрытия приложения.")
+        queue_hint.setObjectName("Muted")
+        queue_card.addWidget(queue_hint)
+        self.queue_list = QListWidget()
+        self.queue_list.setMinimumHeight(125)
+        self.queue_list.setMaximumHeight(190)
+        queue_card.addWidget(self.queue_list)
+        queue_actions = QHBoxLayout()
+        self.pause_task_button = QPushButton("Пауза")
+        self.pause_task_button.clicked.connect(self.pause_selected_task)
+        self.resume_task_button = QPushButton("Продолжить")
+        self.resume_task_button.clicked.connect(self.resume_selected_task)
+        self.retry_task_button = QPushButton("Повторить")
+        self.retry_task_button.clicked.connect(self.retry_selected_task)
+        self.remove_task_button = QPushButton("Удалить")
+        self.remove_task_button.clicked.connect(self.remove_selected_task)
+        self.clear_history_button = QPushButton("Очистить историю")
+        self.clear_history_button.clicked.connect(self.clear_queue_history)
+        for button in (self.pause_task_button, self.resume_task_button, self.retry_task_button, self.remove_task_button, self.clear_history_button):
+            queue_actions.addWidget(button)
+        queue_card.addLayout(queue_actions)
+
+        progress_card = self._card(layout, "05  Состояние загрузки")
         self.status = QLabel("Ожидание ссылки")
         self.status.setObjectName("Muted")
         progress_card.addWidget(self.status)
@@ -191,10 +218,10 @@ class MainWindow(QMainWindow):
         self.cancel_button.setEnabled(False)
         self.cancel_button.clicked.connect(self.cancel_download)
         footer.addWidget(self.cancel_button)
-        self.download_button = QPushButton("↓   Скачать")
+        self.download_button = QPushButton("＋   В очередь")
         self.download_button.setObjectName("Primary")
         self.download_button.setMinimumWidth(155)
-        self.download_button.clicked.connect(self.download)
+        self.download_button.clicked.connect(self.add_to_queue)
         footer.addWidget(self.download_button)
         layout.addLayout(footer)
         scroll = QScrollArea()\n        scroll.setWidgetResizable(True)\n        scroll.setFrameShape(QFrame.NoFrame)\n        scroll.setWidget(root)\n        self.setCentralWidget(scroll)
@@ -268,36 +295,165 @@ class MainWindow(QMainWindow):
         self.status.setText("Информация получена. Можно начинать загрузку.")
         logger.info("Media inspected successfully: %s (%d selectable heights)", data.get("title"), len(heights))
 
-    def download(self):
+    def add_to_queue(self):
         url = self.url.text().strip()
         if not url:
             QMessageBox.warning(self, "Нет ссылки", "Вставь ссылку на видео.")
             return
-        if self.download_worker and self.download_worker.isRunning():
-            return
         if not self.folder.text().strip():
             QMessageBox.warning(self, "Нет папки", "Выбери папку для сохранения.")
             return
-
-        self.download_button.setEnabled(False)
-        self.inspect_button.setEnabled(False)
-        self.cancel_button.setEnabled(True)
-        self.progress.setValue(0)
-        self.status.setText("Подготовка загрузки…")
-        self.details.setText("Скорость: —    Осталось: —    Размер: —")
-        mode = "audio" if self.audio_radio.isChecked() else "video"
-        self.download_worker = DownloadWorker(
-            url, self.folder.text(), mode, self.quality.currentData() or "best",
-            self.audio_format.currentText(), self.embed_metadata.isChecked(),
-            self.embed_thumbnail.isChecked(), self.write_subtitles.isChecked(),
+        task = DownloadTask(
+            url=url, folder=self.folder.text(),
+            mode="audio" if self.audio_radio.isChecked() else "video",
+            quality=self.quality.currentData() or "best",
+            audio_format=self.audio_format.currentText(),
+            embed_metadata=self.embed_metadata.isChecked(),
+            embed_thumbnail=self.embed_thumbnail.isChecked(),
+            write_subtitles=self.write_subtitles.isChecked(),
+            title=(self.metadata or {}).get("title", ""),
         )
+        self.queue_manager.add(task)
+        logger.info("Queued download task %s (mode=%s)", task.id, task.mode)
+        self._refresh_queue()
+        self.status.setText(f"Задание добавлено в очередь: {task.display_name}")
+        self._start_next_task()
+
+    def _start_next_task(self):
+        if self.current_task_id or (self.download_worker and self.download_worker.isRunning()):
+            return
+        task = self.queue_manager.next_queued()
+        if task is None:
+            return
+        self.queue_manager.start(task.id)
+        self.current_task_id = task.id
+        self.progress.setValue(0)
+        self.details.setText("Скорость: —    Осталось: —    Размер: —")
+        self.status.setText(f"Загрузка: {task.display_name}")
+        self.cancel_button.setEnabled(True)
+        self.inspect_button.setEnabled(False)
+        self.download_worker = DownloadWorker(
+            task.url, task.folder, task.mode, task.quality, task.audio_format,
+            task.embed_metadata, task.embed_thumbnail, task.write_subtitles,
+        )
+        task_id = task.id
         self.download_worker.progress.connect(self._progress_update)
         self.download_worker.integrity_result.connect(self._download_integrity_done)
-        self.download_worker.succeeded.connect(self._download_done)
-        self.download_worker.cancelled.connect(self._download_cancelled)
-        self.download_worker.failed.connect(lambda message: self._worker_error("Ошибка загрузки", message))
-        self.download_worker.finished.connect(self._download_finished)
+        self.download_worker.succeeded.connect(lambda: self._queue_task_succeeded(task_id))
+        self.download_worker.cancelled.connect(lambda: self._queue_task_cancelled(task_id))
+        self.download_worker.failed.connect(lambda message: self._queue_task_failed(task_id, message))
+        self.download_worker.finished.connect(lambda: self._queue_worker_finished(task_id))
+        logger.info("Starting queued task %s (attempt %d)", task.id, task.attempts)
+        self._refresh_queue()
         self.download_worker.start()
+
+    def _queue_task_succeeded(self, task_id):
+        task = self.queue_manager.get(task_id)
+        if task and task.status == TaskStatus.DOWNLOADING:
+            self.queue_manager.complete(task_id)
+            logger.info("Queue task %s completed", task_id)
+            self.status.setText(f"Готово: {task.display_name}")
+            self.progress.setValue(100)
+            self._refresh_queue()
+
+    def _queue_task_cancelled(self, task_id):
+        task = self.queue_manager.get(task_id)
+        if task and task.status == TaskStatus.DOWNLOADING:
+            self.queue_manager.cancel(task_id)
+            logger.info("Queue task %s cancelled", task_id)
+            self.status.setText(f"Отменено: {task.display_name}")
+            self._refresh_queue()
+
+    def _queue_task_failed(self, task_id, message):
+        task = self.queue_manager.get(task_id)
+        if not task or task.status != TaskStatus.DOWNLOADING:
+            return
+        self.queue_manager.fail(task_id, message)
+        logger.error("Queue task %s failed: %s", task_id, message)
+        self.status.setText(f"Ошибка: {task.display_name}")
+        self._refresh_queue()
+        if task.attempts < self.queue_manager.MAX_ATTEMPTS:
+            delay_ms = 2000 * (2 ** (task.attempts - 1))
+            logger.info("Scheduling retry %d/%d for task %s in %d ms", task.attempts + 1, self.queue_manager.MAX_ATTEMPTS, task_id, delay_ms)
+            QTimer.singleShot(delay_ms, lambda: self._auto_retry_task(task_id))
+
+    def _auto_retry_task(self, task_id):
+        task = self.queue_manager.get(task_id)
+        if task and task.status == TaskStatus.FAILED and task.attempts < self.queue_manager.MAX_ATTEMPTS:
+            self.queue_manager.retry(task_id)
+            self._refresh_queue()
+            self._start_next_task()
+
+    def _queue_worker_finished(self, task_id):
+        if self.current_task_id == task_id:
+            self.current_task_id = None
+        self.download_worker = None
+        self.cancel_button.setEnabled(False)
+        self.inspect_button.setEnabled(True)
+        self._refresh_queue()
+        QTimer.singleShot(0, self._start_next_task)
+
+    def _selected_task(self):
+        item = self.queue_list.currentItem()
+        return self.queue_manager.get(item.data(Qt.UserRole)) if item else None
+
+    def _refresh_queue(self):
+        selected = self.queue_list.currentItem()
+        selected_id = selected.data(Qt.UserRole) if selected else None
+        self.queue_list.clear()
+        labels = {
+            TaskStatus.QUEUED: "В очереди", TaskStatus.DOWNLOADING: "Загружается",
+            TaskStatus.PAUSED: "На паузе", TaskStatus.COMPLETED: "Завершено",
+            TaskStatus.FAILED: "Ошибка", TaskStatus.CANCELLED: "Отменено",
+        }
+        for task in self.queue_manager.tasks:
+            item = QListWidgetItem(f"{labels[task.status]}  ·  {task.display_name}  ·  попыток: {task.attempts}")
+            item.setData(Qt.UserRole, task.id)
+            if task.error:
+                item.setToolTip(task.error)
+            self.queue_list.addItem(item)
+            if task.id == selected_id:
+                self.queue_list.setCurrentItem(item)
+        task = self._selected_task()
+        self.pause_task_button.setEnabled(bool(task and task.status == TaskStatus.QUEUED))
+        self.resume_task_button.setEnabled(bool(task and task.status == TaskStatus.PAUSED))
+        self.retry_task_button.setEnabled(bool(task and task.status in {TaskStatus.FAILED, TaskStatus.CANCELLED}))
+        self.remove_task_button.setEnabled(bool(task and task.status != TaskStatus.DOWNLOADING))
+        self.clear_history_button.setEnabled(any(t.status in self.queue_manager.HISTORY for t in self.queue_manager.tasks))
+
+    def pause_selected_task(self):
+        task = self._selected_task()
+        if task:
+            self.queue_manager.pause(task.id)
+            logger.info("Queue task %s paused before starting", task.id)
+            self._refresh_queue()
+
+    def resume_selected_task(self):
+        task = self._selected_task()
+        if task:
+            self.queue_manager.resume(task.id)
+            logger.info("Queue task %s resumed", task.id)
+            self._refresh_queue()
+            self._start_next_task()
+
+    def retry_selected_task(self):
+        task = self._selected_task()
+        if task and task.status in {TaskStatus.FAILED, TaskStatus.CANCELLED}:
+            self.queue_manager.retry(task.id)
+            logger.info("Manual retry requested for queue task %s", task.id)
+            self._refresh_queue()
+            self._start_next_task()
+
+    def remove_selected_task(self):
+        task = self._selected_task()
+        if task and task.status != TaskStatus.DOWNLOADING:
+            self.queue_manager.remove(task.id)
+            self._refresh_queue()
+
+    def clear_queue_history(self):
+        removed = self.queue_manager.clear_history()
+        logger.info("Cleared %d queue history item(s)", removed)
+        self._refresh_queue()
 
     def verify_integrity(self):
         if self.download_worker and self.download_worker.isRunning():
@@ -391,7 +547,6 @@ class MainWindow(QMainWindow):
         box.exec()
 
     def _download_finished(self):
-        self.download_button.setEnabled(True)
         self.inspect_button.setEnabled(True)
         self.cancel_button.setEnabled(False)
 
