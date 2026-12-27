@@ -169,6 +169,10 @@ class MainWindow(QMainWindow):
         self.queue_list.setMaximumHeight(190)
         queue_card.addWidget(self.queue_list)
         queue_actions = QHBoxLayout()
+        self.move_up_button = QPushButton("↑ Выше")
+        self.move_up_button.clicked.connect(self.move_selected_task_up)
+        self.move_down_button = QPushButton("↓ Ниже")
+        self.move_down_button.clicked.connect(self.move_selected_task_down)
         self.pause_task_button = QPushButton("Пауза")
         self.pause_task_button.clicked.connect(self.pause_selected_task)
         self.resume_task_button = QPushButton("Продолжить")
@@ -179,7 +183,7 @@ class MainWindow(QMainWindow):
         self.remove_task_button.clicked.connect(self.remove_selected_task)
         self.clear_history_button = QPushButton("Очистить историю")
         self.clear_history_button.clicked.connect(self.clear_queue_history)
-        for button in (self.pause_task_button, self.resume_task_button, self.retry_task_button, self.remove_task_button, self.clear_history_button):
+        for button in (self.move_up_button, self.move_down_button, self.pause_task_button, self.resume_task_button, self.retry_task_button, self.remove_task_button, self.clear_history_button):
             queue_actions.addWidget(button)
         queue_card.addLayout(queue_actions)
 
@@ -401,6 +405,8 @@ class MainWindow(QMainWindow):
 
     def _update_queue_actions(self):
         task = self._selected_task()
+        self.move_up_button.setEnabled(bool(task and self.queue_manager.can_move(task.id, -1)))
+        self.move_down_button.setEnabled(bool(task and self.queue_manager.can_move(task.id, 1)))
         self.pause_task_button.setEnabled(bool(task and task.status == TaskStatus.QUEUED))
         self.resume_task_button.setEnabled(bool(task and task.status == TaskStatus.PAUSED))
         self.retry_task_button.setEnabled(bool(task and task.status in {TaskStatus.FAILED, TaskStatus.CANCELLED}))
@@ -425,6 +431,16 @@ class MainWindow(QMainWindow):
             if task.id == selected_id:
                 self.queue_list.setCurrentItem(item)
         self._update_queue_actions()
+
+    def move_selected_task_up(self):
+        task = self._selected_task()
+        if task and self.queue_manager.move(task.id, -1):
+            self._refresh_queue()
+
+    def move_selected_task_down(self):
+        task = self._selected_task()
+        if task and self.queue_manager.move(task.id, 1):
+            self._refresh_queue()
 
     def pause_selected_task(self):
         task = self._selected_task()
