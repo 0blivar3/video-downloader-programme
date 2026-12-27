@@ -1,17 +1,20 @@
 """yt-dlp integration kept independent from the UI."""
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 from typing import Any, Callable
 
 import yt_dlp
+from yt_dlp.utils import DownloadCancelled
 
 
 ProgressCallback = Callable[[dict[str, Any]], None]
+AUDIO_FORMATS = {"mp3", "m4a", "wav", "flac", "opus"}
 
 
 def inspect_media(url: str) -> dict[str, Any]:
-    """Return metadata and selectable formats without downloading media."""
+    """Return metadata and unique, selectable video heights without downloading."""
     options = {
         "quiet": True,
         "no_warnings": True,
@@ -27,22 +30,19 @@ def inspect_media(url: str) -> dict[str, Any]:
     for item in info.get("formats", []):
         if not item.get("url") or item.get("vcodec") == "none":
             continue
-        height = item.get("height")
+        height = item.get("height") or 0
         ext = item.get("ext", "unknown")
-        label = f"{height}p" if height else "Неизвестное разрешение"
-        if item.get("acodec") == "none":
-            label += " · без звука"
-        label += f" · {ext.upper()}"
-        key = (height, ext, item.get("acodec") == "none")
-        if key not in seen:
-            formats.append({
-                "format_id": item.get("format_id"),
-                "height": height or 0,
-                "ext": ext,
-                "label": label,
-                "has_audio": item.get("acodec") != "none",
-            })
-            seen.add(key)
+        key = (height, ext, item.get("acodec") != "none")
+        if key in seen:
+            continue
+        seen.add(key)
+        formats.append({
+            "format_id": item.get("format_id"),
+            "height": height,
+            "ext": ext,
+            "label": f"{height}p" if height else f"Видео · {ext.upper()}",
+            "has_audio": item.get("acodec") != "none",
+        })
 
     formats.sort(key=lambda f: (f["height"], f["has_audio"], f["ext"]), reverse=True)
     return {
@@ -62,33 +62,56 @@ def download_media(
     quality: str = "best",
     audio_format: str = "mp3",
     progress_callback: ProgressCallback | None = None,
+    cancel_event: threading.Event | None = None,
+    embed_metadata: bool = True,
+    embed_thumbnail: bool = False,
+    write_subtitles: bool = False,
+    subtitle_languages: str = "en.*,ru.*",
 ) -> None:
-    """Download video or extract audio. FFmpeg is required for merging/conversion."""
+    """Download media. FFmpeg is required for merging and post-processing."""
     destination = Path(output_dir).expanduser()
     destination.mkdir(parents=True, exist_ok=True)
 
+    if mode not in {"video", "audio"}:
+        raise ValueError("Неизвестный режим загрузки.")
+    if audio_format not in AUDIO_FORMATS:
+        raise ValueError(f"Неподдерживаемый аудиоформат: {audio_format}")
+
     def hook(data: dict[str, Any]) -> None:
+        if cancel_event and cancel_event.is_set():
+            raise DownloadCancelled("Загрузка отменена пользователем.")
         if progress_callback:
             progress_callback(data)
 
     if mode == "audio":
         format_selector = "bestaudio/best"
-        postprocessors = [{
+        postprocessors: list[dict[str, Any]] = [{
             "key": "FFmpegExtractAudio",
             "preferredcodec": audio_format,
             "preferredquality": "192",
         }]
     else:
         if quality == "best":
-            format_selector = "bestvideo+bestaudio/best"
+            format_selector = "bestvideo*+bestaudio/best"
         else:
-            format_selector = f"bestvideo[height<={quality}]+bestaudio/best[height<={quality}]/best"
-        postprocessors = [{
-            "key": "FFmpegVideoRemuxer",
-            "preferedformat": "mp4",
-        }]
+            try:
+                max_height = int(quality)
+                if max_height < 1:
+                    raise ValueError
+            except (TypeError, ValueError):
+                raise ValueError("Некорректное ограничение качества видео.")
+            format_selector = (
+                f"bestvideo*[height<={max_height}]+bestaudio/"
+                f"best[height<={max_height}]"
+            )
+        postprocessors = []
 
-    options = {
+    if embed_metadata:
+        postprocessors.append({"key": "FFmpegMetadata"})
+    if embed_thumbnail:
+        postprocessors.append({"key": "EmbedThumbnail"})
+
+    options: dict[str, Any] = {
         "format": format_selector,
         "outtmpl": str(destination / "%(title).180B [%(id)s].%(ext)s"),
         "noplaylist": True,
@@ -100,6 +123,14 @@ def download_media(
         "postprocessors": postprocessors,
         "quiet": True,
         "no_warnings": True,
+        "merge_output_format": "mp4" if mode == "video" else None,
     }
+    if write_subtitles:
+        options.update({
+            "writesubtitles": True,
+            "writeautomaticsub": True,
+            "subtitleslangs": [part.strip() for part in subtitle_languages.split(",") if part.strip()],
+            "subtitlesformat": "srt/best",
+        })
     with yt_dlp.YoutubeDL(options) as ydl:
         ydl.download([url])
