@@ -67,7 +67,7 @@ Pushing a version tag such as v0.4.0 also creates a GitHub Release with both bui
 
 ## Development
 
-Run unit tests with python -m pytest -q. The CI workflow also builds and tests the Rust extension.
+Run unit tests with `python -m pytest -q`. The CI workflow also builds the Rust extension, runs native unit tests and tests the Python integration. The Rust source is under `rust/`; Python wrappers and integrity-manifest handling are under `vidra/`.
 
 Playlist downloads are disabled by default. Keep yt-dlp updated because platform extractors can change as websites evolve.
 
