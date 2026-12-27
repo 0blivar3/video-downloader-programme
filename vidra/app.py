@@ -306,12 +306,17 @@ class MainWindow(QMainWindow):
         if self.integrity_worker and self.integrity_worker.isRunning():
             return
         self.verify_integrity_button.setEnabled(False)
+        self.download_button.setEnabled(False)
         self.status.setText("Проверяем контрольные суммы файлов…")
         self.integrity_worker = IntegrityWorker(self.folder.text())
         self.integrity_worker.succeeded.connect(self._integrity_done)
         self.integrity_worker.failed.connect(self._integrity_error)
-        self.integrity_worker.finished.connect(lambda: self.verify_integrity_button.setEnabled(True))
+        self.integrity_worker.finished.connect(self._integrity_finished)
         self.integrity_worker.start()
+
+    def _integrity_finished(self):
+        self.verify_integrity_button.setEnabled(True)
+        self.download_button.setEnabled(True)
 
     def _integrity_done(self, report):
         self.status.setText("Проверка целостности завершена.")
