@@ -23,11 +23,15 @@ jobs:
           python-version: "3.12"
           cache: pip
 
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
       - name: Install Python dependencies
         shell: pwsh
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt pyinstaller
+          python -m pip install -r requirements-dev.txt pyinstaller
+          maturin develop --release
 
       - name: Download FFmpeg essentials
         shell: pwsh
@@ -48,7 +52,7 @@ jobs:
       - name: Build portable folder
         shell: pwsh
         run: |
-          pyinstaller --noconfirm --clean --windowed --onedir --name Vidra --collect-all yt_dlp --add-binary "tools/ffmpeg/ffmpeg.exe;ffmpeg" --add-binary "tools/ffmpeg/ffprobe.exe;ffmpeg" main.py
+          pyinstaller --noconfirm --clean --windowed --onedir --name Vidra --collect-all yt_dlp --collect-binaries vidra --add-binary "tools/ffmpeg/ffmpeg.exe;ffmpeg" --add-binary "tools/ffmpeg/ffprobe.exe;ffmpeg" main.py
           if (Test-Path tools/ffmpeg/LICENSE.txt) { Copy-Item tools/ffmpeg/LICENSE.txt dist/Vidra/_internal/ffmpeg/LICENSE.txt }
           if (Test-Path tools/ffmpeg/README.txt) { Copy-Item tools/ffmpeg/README.txt dist/Vidra/_internal/ffmpeg/README.txt }
           Copy-Item THIRD-PARTY-NOTICES.md dist/Vidra/THIRD-PARTY-NOTICES.md
@@ -57,7 +61,7 @@ jobs:
       - name: Build single-file executable
         shell: pwsh
         run: |
-          pyinstaller --noconfirm --clean --windowed --onefile --name Vidra --collect-all yt_dlp --add-binary "tools/ffmpeg/ffmpeg.exe;ffmpeg" --add-binary "tools/ffmpeg/ffprobe.exe;ffmpeg" main.py
+          pyinstaller --noconfirm --clean --windowed --onefile --name Vidra --collect-all yt_dlp --collect-binaries vidra --add-binary "tools/ffmpeg/ffmpeg.exe;ffmpeg" --add-binary "tools/ffmpeg/ffprobe.exe;ffmpeg" main.py
           Copy-Item dist/Vidra.exe dist/Vidra-Windows-x64.exe -Force
           Copy-Item THIRD-PARTY-NOTICES.md dist/THIRD-PARTY-NOTICES.md
           if (Test-Path tools/ffmpeg/LICENSE.txt) { Copy-Item tools/ffmpeg/LICENSE.txt dist/FFmpeg-LICENSE.txt }
