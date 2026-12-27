@@ -64,7 +64,7 @@ jobs:
       - name: Build single-file executable
         shell: pwsh
         run: |
-          pyinstaller --noconfirm --clean --windowed --onefile --name Vidra --collect-all yt_dlp --collect-binaries vidra --add-binary "tools/ffmpeg/ffmpeg.exe;ffmpeg" --add-binary "tools/ffmpeg/ffprobe.exe;ffmpeg" main.py
+          pyinstaller --noconfirm --clean --windowed --onefile --name Vidra --collect-all yt_dlp --hidden-import vidra._native --collect-binaries vidra --add-binary "tools/ffmpeg/ffmpeg.exe;ffmpeg" --add-binary "tools/ffmpeg/ffprobe.exe;ffmpeg" main.py
           Copy-Item dist/Vidra.exe dist/Vidra-Windows-x64.exe -Force
           Copy-Item THIRD-PARTY-NOTICES.md dist/THIRD-PARTY-NOTICES.md
           if (Test-Path tools/ffmpeg/LICENSE.txt) { Copy-Item tools/ffmpeg/LICENSE.txt dist/FFmpeg-LICENSE.txt }
