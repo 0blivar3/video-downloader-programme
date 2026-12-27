@@ -6,8 +6,8 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, QSettings
 from PySide6.QtWidgets import (
-    QApplication, QButtonGroup, QFileDialog, QFrame, QHBoxLayout, QLabel,
-    QLineEdit, QMainWindow, QMessageBox, QProgressBar, QPushButton,
+    QApplication, QButtonGroup, QCheckBox, QFileDialog, QFrame, QHBoxLayout,
+    QLabel, QLineEdit, QMainWindow, QMessageBox, QProgressBar, QPushButton,
     QRadioButton, QComboBox, QVBoxLayout, QWidget,
 )
 
@@ -27,7 +27,9 @@ QPushButton:hover { background: #35445e; }
 QPushButton:disabled { color: #687386; background: #202938; }
 QPushButton#Primary { background: #6878f5; color: white; }
 QPushButton#Primary:hover { background: #7b89ff; }
-QRadioButton { spacing: 8px; }
+QPushButton#Danger { background: #713d49; color: white; }
+QPushButton#Danger:hover { background: #8c4b5a; }
+QRadioButton, QCheckBox { spacing: 8px; }
 QProgressBar { background: #111722; border: 0; border-radius: 6px; height: 12px; text-align: center; }
 QProgressBar::chunk { background: #7785ff; border-radius: 6px; }
 """
@@ -37,7 +39,7 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Vidra — Video Downloader")
-        self.setMinimumSize(760, 650)
+        self.setMinimumSize(780, 720)
         self.settings = QSettings("Vidra", "Vidra")
         self.metadata = None
         self.inspect_worker = None
@@ -49,7 +51,7 @@ class MainWindow(QMainWindow):
         root = QWidget()
         layout = QVBoxLayout(root)
         layout.setContentsMargins(34, 26, 34, 28)
-        layout.setSpacing(18)
+        layout.setSpacing(16)
 
         header = QHBoxLayout()
         title_box = QVBoxLayout()
@@ -61,7 +63,7 @@ class MainWindow(QMainWindow):
         title_box.addWidget(subtitle)
         header.addLayout(title_box)
         header.addStretch()
-        version = QLabel("DESKTOP  ·  0.1.0")
+        version = QLabel("DESKTOP  ·  0.2.0")
         version.setObjectName("Muted")
         header.addWidget(version, alignment=Qt.AlignTop)
         layout.addLayout(header)
@@ -97,7 +99,7 @@ class MainWindow(QMainWindow):
         options.addLayout(mode_row)
 
         quality_row = QHBoxLayout()
-        quality_row.addWidget(QLabel("Качество"))
+        quality_row.addWidget(QLabel("Максимальное качество"))
         self.quality = QComboBox()
         self.quality.addItem("Максимально доступное", "best")
         quality_row.addWidget(self.quality, 1)
@@ -106,6 +108,17 @@ class MainWindow(QMainWindow):
         self.audio_format.addItems(["mp3", "m4a", "wav", "flac", "opus"])
         quality_row.addWidget(self.audio_format)
         options.addLayout(quality_row)
+
+        processing_row = QHBoxLayout()
+        self.embed_metadata = QCheckBox("Встроить метаданные")
+        self.embed_metadata.setChecked(True)
+        self.embed_thumbnail = QCheckBox("Встроить обложку")
+        self.write_subtitles = QCheckBox("Скачать субтитры")
+        processing_row.addWidget(self.embed_metadata)
+        processing_row.addWidget(self.embed_thumbnail)
+        processing_row.addWidget(self.write_subtitles)
+        processing_row.addStretch()
+        options.addLayout(processing_row)
 
         folder_card = self._card(layout, "Сохранение")
         folder_row = QHBoxLayout()
@@ -132,6 +145,11 @@ class MainWindow(QMainWindow):
         footer = QHBoxLayout()
         footer.addWidget(QLabel("Поддержка платформ зависит от yt-dlp."))
         footer.addStretch()
+        self.cancel_button = QPushButton("Отменить")
+        self.cancel_button.setObjectName("Danger")
+        self.cancel_button.setEnabled(False)
+        self.cancel_button.clicked.connect(self.cancel_download)
+        footer.addWidget(self.cancel_button)
         self.download_button = QPushButton("↓   Скачать")
         self.download_button.setObjectName("Primary")
         self.download_button.setMinimumWidth(150)
@@ -181,8 +199,11 @@ class MainWindow(QMainWindow):
     def _inspect_done(self, data):
         self.metadata = data
         duration = data.get("duration")
-        duration_text = f"{duration // 60}:{duration % 60:02d}" if isinstance(duration, int) else "—"
-        self.info.setText(f"{data['title']}\n{data['uploader']}  ·  {duration_text}  ·  {len(data['formats'])} вариантов качества")
+        duration_text = f"{int(duration) // 60}:{int(duration) % 60:02d}" if isinstance(duration, (int, float)) else "—"
+        self.info.setText(
+            f"{data['title']}\n{data['uploader']}  ·  {duration_text}  ·  "
+            f"{len(data['formats'])} вариантов качества"
+        )
 
         heights = sorted({item["height"] for item in data["formats"] if item.get("height")}, reverse=True)
         self.quality.clear()
@@ -194,7 +215,6 @@ class MainWindow(QMainWindow):
             elif height >= 2160:
                 label += " · 4K"
             self.quality.addItem(label, str(height))
-
         self.status.setText("Информация получена. Можно начинать загрузку.")
 
     def download(self):
@@ -204,19 +224,39 @@ class MainWindow(QMainWindow):
             return
         if self.download_worker and self.download_worker.isRunning():
             return
+        if not self.folder.text().strip():
+            QMessageBox.warning(self, "Нет папки", "Выбери папку для сохранения.")
+            return
+
         self.download_button.setEnabled(False)
         self.inspect_button.setEnabled(False)
+        self.cancel_button.setEnabled(True)
         self.progress.setValue(0)
         self.status.setText("Подготовка загрузки…")
         self.details.setText("Скорость: —    Осталось: —    Размер: —")
         mode = "audio" if self.audio_radio.isChecked() else "video"
-        quality = self.quality.currentData()
-        self.download_worker = DownloadWorker(url, self.folder.text(), mode, quality, self.audio_format.currentText())
+        self.download_worker = DownloadWorker(
+            url,
+            self.folder.text(),
+            mode,
+            self.quality.currentData() or "best",
+            self.audio_format.currentText(),
+            self.embed_metadata.isChecked(),
+            self.embed_thumbnail.isChecked(),
+            self.write_subtitles.isChecked(),
+        )
         self.download_worker.progress.connect(self._progress_update)
         self.download_worker.succeeded.connect(self._download_done)
+        self.download_worker.cancelled.connect(self._download_cancelled)
         self.download_worker.failed.connect(self._worker_error)
         self.download_worker.finished.connect(self._download_finished)
         self.download_worker.start()
+
+    def cancel_download(self):
+        if self.download_worker and self.download_worker.isRunning():
+            self.cancel_button.setEnabled(False)
+            self.status.setText("Отменяем загрузку…")
+            self.download_worker.cancel()
 
     def _progress_update(self, data):
         if data.get("status") == "downloading":
@@ -238,6 +278,10 @@ class MainWindow(QMainWindow):
         self.status.setText("Загрузка завершена успешно.")
         QMessageBox.information(self, "Готово", "Медиафайл успешно сохранён.")
 
+    def _download_cancelled(self):
+        self.status.setText("Загрузка отменена.")
+        self.progress.setValue(0)
+
     def _worker_error(self, message):
         self.status.setText("Не удалось выполнить операцию.")
         QMessageBox.critical(self, "Ошибка", message)
@@ -245,6 +289,7 @@ class MainWindow(QMainWindow):
     def _download_finished(self):
         self.download_button.setEnabled(True)
         self.inspect_button.setEnabled(True)
+        self.cancel_button.setEnabled(False)
 
 
 def main() -> int:
