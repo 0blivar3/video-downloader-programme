@@ -109,6 +109,31 @@ class QueueManager:
         self.tasks.remove(task)
         return task
 
+    def can_move(self, task_id: str, direction: int) -> bool:
+        if direction not in {-1, 1}:
+            return False
+        task = self._require(task_id)
+        if task.status != TaskStatus.QUEUED:
+            return False
+        index = self.tasks.index(task) + direction
+        while 0 <= index < len(self.tasks):
+            if self.tasks[index].status == TaskStatus.QUEUED:
+                return True
+            index += direction
+        return False
+
+    def move(self, task_id: str, direction: int) -> bool:
+        """Move a queued task up (-1) or down (+1) among queued tasks."""
+        if not self.can_move(task_id, direction):
+            return False
+        task = self._require(task_id)
+        source = self.tasks.index(task)
+        target = source + direction
+        while self.tasks[target].status != TaskStatus.QUEUED:
+            target += direction
+        self.tasks[source], self.tasks[target] = self.tasks[target], self.tasks[source]
+        return True
+
     def clear_history(self) -> int:
         before = len(self.tasks)
         self.tasks = [task for task in self.tasks if task.status not in self.HISTORY]
