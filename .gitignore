@@ -9,3 +9,8 @@ build/
 .DS_Store
 .idea/
 .vscode/
+logs/
+Vidra-logs/
+tools/ffmpeg/
+ffmpeg-unpacked/
+ffmpeg.zip
