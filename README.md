@@ -16,7 +16,7 @@ A cross-platform desktop media downloader built with Python, PySide6, yt-dlp and
 - Choose an output directory and monitor progress, speed, ETA and estimated size.
 - Improved dark desktop interface with a live event panel.
 - Rotating diagnostic logs with timestamps, severity levels and full Python tracebacks.
-- Optional Rust acceleration for file inspection and SHA-256 hashing, with a pure-Python fallback.
+- Parallel file inspection and SHA-256 hashing in Rust (Rayon), with a pure-Python fallback.\n- Automatic SHA-256 manifests for newly downloaded files and integrity checks that detect missing or modified files.
 - Windows x64 single-file executable and portable ZIP builds through GitHub Actions.
 
 Actual formats and resolutions depend on the source. Some sites or media require authentication or may restrict downloading; Vidra intentionally does not circumvent access controls.
@@ -44,7 +44,7 @@ maturin develop --release
 python -m pytest -q
 ```
 
-The Rust module currently provides streaming file-size and SHA-256 inspection. The Python wrapper selects Rust automatically when the extension is installed and otherwise uses hashlib.
+The Rust module provides streaming file inspection and parallel SHA-256 hashing. After a successful download, Vidra updates `.vidra-manifest.json` in the selected folder for files created or changed by that download. Use **Проверить SHA-256** in the folder section to detect missing, truncated or modified files later. The manifest is a local integrity record, not a digital signature: keep a backup if you need protection against someone changing both the media and its manifest. If the Rust extension is unavailable, the same features use Python's hashlib and thread pool.
 
 ## Windows builds
 
@@ -55,7 +55,7 @@ Open the repository's **Actions → Windows builds** workflow and choose **Run w
 
 Both builds bundle FFmpeg and FFprobe as well as the compiled Rust extension. Extract the portable ZIP to a writable folder before launching Vidra.exe.
 
-Pushing a version tag such as v0.3.0 also creates a GitHub Release with both build files attached.
+Pushing a version tag such as v0.4.0 also creates a GitHub Release with both build files attached.
 
 ## Logs and troubleshooting
 
